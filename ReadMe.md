@@ -1,135 +1,131 @@
 # SSH Key Builder
 
-Set up key-based login from your computer to an Ubuntu SSH server.
+SSH Key Builder is an interactive Bash script for setting up key-based login from your computer to an Ubuntu SSH server. It generates a new RSA 4096-bit key pair locally, installs only the public key on the server, verifies login with the new key, and saves a memorable SSH connection alias.
 
-The script creates an RSA 4096-bit key pair on your computer, installs the public
-key on the server, verifies key-based authentication, and opens an SSH session.
-The private key stays on your computer.
+The private key is never copied to the server.
 
-## Before you start
+## Requirements
 
-- On Windows, install [Git for Windows](https://gitforwindows.org/), which includes Git Bash.
-- On Linux/macOS, use Bash with OpenSSH client tools installed.
-- Have the server's address, SSH username, and initial login credentials ready.
-- Open a terminal in the project folder. Paste the commands below into that terminal.
+- **Windows:** [Git for Windows](https://gitforwindows.org/), including Git Bash.
+- **Linux/macOS:** Bash, OpenSSH client tools (`ssh` and `ssh-keygen`), and standard command-line utilities.
+- **Server:** A reachable Ubuntu SSH server, a valid username, and a working initial authentication method (for example, the account password).
 
-## Run on Windows
+Open a terminal in the project directory.
 
-### From PowerShell or a VS Code PowerShell terminal
+## Quick start
 
-Use Git Bash explicitly. This example assumes Git is installed in its default location.
+### Windows
+
+From PowerShell (including the VS Code PowerShell terminal), run Git Bash explicitly if Git for Windows is installed in its default location:
 
 ```powershell
 & "C:\Program Files\Git\bin\bash.exe" ./sshkey_builder.sh
 ```
 
-To supply the server address and username directly:
-
-```powershell
-& "C:\Program Files\Git\bin\bash.exe" ./sshkey_builder.sh server.example.com ubuntu office_key
-```
-
-### From Git Bash
+From Git Bash:
 
 ```bash
 bash sshkey_builder.sh
 ```
 
-## Run on Linux/macOS
+### Linux and macOS
 
 ```bash
 bash sshkey_builder.sh
-# Or supply the server address and username:
+```
+
+On any supported platform, you can also supply the server address, username, and key name as arguments to Bash:
+
+```bash
 bash sshkey_builder.sh server.example.com ubuntu office_key
 ```
 
-## What to expect
+Replace the example host, username, and key name with your own values. The name must be new: the script does not overwrite or reuse an existing key pair.
 
-1. Enter the server address and username if you omitted them from the command.
-2. The script creates a key pair or reuses the existing private key for that server.
-3. On a first connection, SSH may ask you to confirm the server's host key.
-   Confirm after checking the fingerprint against your server's trusted information.
-4. Enter the server account's password if requested. Password characters are hidden
-   while you type.
-5. The script installs the public key, verifies key-based login, and opens a session.
-   Run `exit` to return to your local terminal.
+## What happens during setup
+
+1. The script asks for any missing server address, SSH username, and key name.
+2. It validates the inputs and checks that the key files and SSH alias do not conflict with existing ones.
+3. It generates a fresh RSA 4096-bit key pair under `~/.ssh/`. In an interactive terminal, you can choose to protect the private key with a passphrase.
+4. It connects to the server using SSH and adds the public key to the account's `~/.ssh/authorized_keys`. Existing entries are preserved, and an identical key is not added twice.
+5. It tests a connection using the newly generated private key, disabling the user's SSH configuration and SSH agent for that verification and specifying public-key authentication. It runs `true` on the server and stops if the verification fails.
+6. Only after successful verification, it registers a local SSH alias for the new key and opens an interactive SSH session. Run `exit` to return to your original terminal.
+
+The initial installation may prompt for the server password. On first contact, confirm the server's host key only after checking its fingerprint using a trusted source.
 
 ## Where are my keys?
 
-Keys are saved under `~/.ssh/`, using the server address as the filename.
-With the default Git Bash home directory on Windows, a server named
-Enter a key name when prompted, or pass it as the third argument. The name
-`office_key` identifies a key for the office server and produces these files.
-The same name appears as the comment at the end of the public key.
+For the example key name `office_key`, the script creates or updates the following files:
 
-| File | Default Windows location | Purpose |
-| --- | --- | --- |
-| Private key | `C:\Users\<WindowsUsername>\.ssh\office_key` | Used locally to authenticate. Keep it private. |
-| Public key | `C:\Users\<WindowsUsername>\.ssh\office_key.pub` | Installed on the server. |
+| File | Purpose |
+| --- | --- |
+| `~/.ssh/office_key` | Private key. Keep it on your computer and never share it. |
+| `~/.ssh/office_key.pub` | Public key. This is the key installed on the server. |
+| `~/.ssh/config` | Local SSH configuration containing the connection alias. |
+| Server's `~/.ssh/authorized_keys` | Authorized public keys for the remote account. |
 
-To open the default key folder from PowerShell:
+On Windows, Git Bash normally uses `C:\Users\<WindowsUsername>\.ssh\`. Run `echo "$HOME/.ssh"` in Git Bash if you are unsure where the keys are stored.
+
+From PowerShell, you can open the default folder using:
 
 ```powershell
 explorer "$env:USERPROFILE\.ssh"
 ```
 
-If you customized Git Bash's home directory, run `echo "$HOME/.ssh"` in Git Bash
-to see the actual folder. Linux/macOS also use `~/.ssh/`.
-IPv6 colons in key filenames become underscores.
+The key name is also used as the SSH alias and public-key comment. Use 1–80 letters, digits, hyphens, or underscores, starting with a letter or digit. Windows-reserved device names are rejected.
 
 ## Connect again
 
-From Git Bash or a Linux/macOS terminal:
+After a successful setup, connect using the short name:
+
+```bash
+ssh office_key
+```
+
+The script saves an entry like this in your local SSH configuration:
+
+```sshconfig
+Host office_key
+    HostName server.example.com
+    User ubuntu
+    IdentityFile ~/.ssh/office_key
+    IdentitiesOnly yes
+```
+
+You can also connect directly without using the alias:
 
 ```bash
 ssh -i ~/.ssh/office_key -o IdentitiesOnly=yes ubuntu@server.example.com
 ```
 
-Replace the example address and username with the values you used during setup.
+## Key handling and errors
+
+- Existing private or public key files are never overwritten. Choose a different name if either file already exists.
+- A conflicting SSH alias is rejected rather than overwritten.
+- The script sets the private key's file permissions to mode 600 using `chmod`. On the server it sets the SSH directory to mode 700 and `authorized_keys` to mode 600.
+- In an interactive terminal, answer yes at the passphrase prompt to protect the new key. Noninteractive runs create a key without a passphrase.
+- OpenSSH may prompt to unlock an encrypted private key. Do not share that passphrase or the private key.
+- Errors stop execution with a nonzero exit status. If setup fails after generating or installing the key, the files or remote authorization may still exist; inspect them before retrying. The script does not automatically roll back these changes.
+- Avoid simultaneous installations against the same remote account.
 
 ## Troubleshooting
 
-### WSL reports that `/bin/bash` could not be started
+**PowerShell launches WSL instead of Git Bash:** If you see `execvpe /bin/bash failed`, use the explicit Git Bash command in the Windows instructions.
 
-If PowerShell shows `execvpe /bin/bash failed`, its `bash` command is launching
-Windows Subsystem for Linux. Run the explicit Git Bash command shown in the
-Windows instructions above.
+**Git Bash cannot be found:** Check that Git for Windows is installed and adjust the executable path if needed.
 
-### The Git Bash executable cannot be found
+**Key or alias already exists:** Choose a different key name. Do not delete an existing key unless you know it is no longer needed.
 
-Check that Git for Windows is installed. If you installed it in another folder,
-adjust the executable path, or open Git Bash directly in the project folder.
+**Key-based login verification fails:** Check the server address, account, SSH access, and server-side authorization. An alias is not newly registered unless verification succeeds. The existing local keys are not silently replaced.
 
-## Key handling
+## Tests
 
-Existing private keys are reused. Missing or stale public keys are regenerated
-from the private key.
-
-When creating a key in a terminal, choose whether to set a passphrase. Answer
-yes and enter and confirm a nonempty passphrase at the OpenSSH prompts. Press
-Enter at the yes/no prompt to create a key without a passphrase. Noninteractive
-runs also create new keys without a passphrase.
-
-OpenSSH may prompt to unlock an encrypted key when deriving the public key,
-verifying login, or connecting. Login verification uses public-key
-authentication only.
-
-The script applies file mode 600 to the private key using chmod.
-
-The server's authorized_keys file preserves existing entries. Matching key type
-and data prevent duplicate installation, including entries with comments or
-options. Avoid simultaneous installations for the same server account.
-
-Initial installation may prompt for the server password and host-key confirmation.
-The script verifies key authentication using BatchMode=yes, then opens an
-interactive SSH session. Errors stop execution with a nonzero exit status.
-
-## Local regression checks
+Run the local regression suite from the project directory:
 
 ```bash
 bash tests/test_builder.sh
 ```
 
-Checks generate real temporary keys and execute the
-server installation command in a temporary local home through an SSH test double.
-A real network connection requires separate server access.
+The tests use real temporary SSH keys and a simulated SSH program. They check key generation and naming, preservation of existing keys and remote authorized-key entries, refusal to overwrite files or conflicting aliases, SSH configuration registration, invalid inputs, interactive setup, and failure handling.
+
+These are local regression checks, not a live-server integration test. A real network connection must be tested separately on an authorized SSH server.
